@@ -36,7 +36,15 @@ export default defineConfig({
     },
   }),
   manifest: ({ browser }) => {
-    const permissions: string[] = ['storage', 'scripting', 'tabs', 'webRequest', 'webRequestBlocking'];
+    // unlimitedStorage: Chromes standard på 10 MB kan være for lidt til en hel Praxis-bog (egen grænse: 20 MB)
+    const permissions: string[] = [
+      'storage',
+      'unlimitedStorage',
+      'scripting',
+      'tabs',
+      'webRequest',
+      'webRequestBlocking',
+    ];
     switch (browser) {
       case 'chrome':
         permissions.push('declarativeContent');

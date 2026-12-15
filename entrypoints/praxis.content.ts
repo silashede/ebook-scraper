@@ -9,6 +9,8 @@ const NEXT_SELECTOR = '[class*="_PageProgressBar_"] a[href]';
 const RANGE_SELECTOR = '[class*="_PageProgressBar_"] input[type=range]';
 const POLL_MS = 1500;
 const STUCK_POLLS = 7;
+// Egen loftsgrænse for en gemt bog (tekst og billedadresser, ikke billederne selv)
+const MAX_BOOK_BYTES = 20 * 1024 * 1024;
 
 function cleanContent(node: Element): string {
   const clone = node.cloneNode(true) as Element;
@@ -52,6 +54,7 @@ export default defineContentScript({
     let waitPath = '';
     let waitPolls = 0;
     let lastSaved = { path: '', html: '' };
+    let full = false;
     // Fx 'Fællessystemet - Kloakmesterarbejde - en håndbog - Praxis'
     const bookTitle = () => document.title.split(' - ').slice(1, -1).join(' - ') || location.hostname;
     const logError = (e: unknown) => console.error('Praxis:', e);
@@ -83,7 +86,7 @@ export default defineContentScript({
       const n = book?.sections.length ?? 0;
       const range = document.querySelector<HTMLInputElement>(RANGE_SELECTOR);
       const count = range?.max ? `${n} af ${Number(range.max) + 1}` : `${n}`;
-      saveBtn.textContent = `Gem bog som PDF (${count} afsnit)`;
+      saveBtn.textContent = `Gem bog som PDF (${count} afsnit)${full ? ' – 20 MB-grænsen er nået' : ''}`;
       autoBtn.textContent = autoVisited ? 'Stop auto-bladr' : 'Auto-bladr';
       bar.style.display = n > 0 || document.querySelector(CONTENT_SELECTOR) ? 'flex' : 'none';
     };
@@ -119,7 +122,13 @@ export default defineContentScript({
       }
       const existing = book.sections.find((s) => s.path === location.pathname);
       if (existing?.html !== html) {
-        book = upsertSection(book, { path: location.pathname, title, html });
+        const updated = upsertSection(book, { path: location.pathname, title, html });
+        if (new Blob([JSON.stringify(updated)]).size > MAX_BOOK_BYTES) {
+          full = true;
+          stopAuto();
+          return false;
+        }
+        book = updated;
         await browser.storage.local.set({ [key]: book });
       }
       lastSaved = { path: location.pathname, html };
@@ -193,6 +202,7 @@ export default defineContentScript({
     clearBtn.addEventListener('click', () => {
       book = { title: bookTitle(), sections: [] };
       candidate = '';
+      full = false;
       browser.storage.local.remove(key).then(render).catch(logError);
     });
 
