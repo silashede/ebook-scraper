@@ -3,8 +3,10 @@ import { buildBookHtml, upsertSection, type PraxisBook } from '../components/pra
 // Klassenavnene er hashede CSS-moduler, så der matches på den faste del af navnet.
 const CONTENT_SELECTOR = '[class*="_LayoutWebbook__children_"] > [class*="_Animation_"]';
 const REMOVE_SELECTOR =
-  'script, style, button, dialog, svg, [class*="no-print"], [class*="NotLoggedIn"], [class*="SelectionMenu"], [class*="FocusMode"]';
+  'script, style, button, dialog, svg, input, [class*="_PageProgressBar_"], [class*="no-print"], [class*="NotLoggedIn"], [class*="SelectionMenu"], [class*="FocusMode"]';
 const NEXT_SELECTOR = '[class*="_PageProgressBar_"] a[href]';
+// Fremdriftslinjens skyder går fra 0 til sidste side i læserækkefølgen
+const RANGE_SELECTOR = '[class*="_PageProgressBar_"] input[type=range]';
 const POLL_MS = 1500;
 
 function cleanContent(node: Element): string {
@@ -75,7 +77,9 @@ export default defineContentScript({
 
     const render = () => {
       const n = book?.sections.length ?? 0;
-      saveBtn.textContent = `Gem bog som PDF (${n} afsnit)`;
+      const range = document.querySelector<HTMLInputElement>(RANGE_SELECTOR);
+      const count = range?.max ? `${n} af ${Number(range.max) + 1}` : `${n}`;
+      saveBtn.textContent = `Gem bog som PDF (${count} afsnit)`;
       autoBtn.textContent = autoVisited ? 'Stop auto-bladr' : 'Auto-bladr';
       bar.style.display = n > 0 || document.querySelector(CONTENT_SELECTOR) ? 'flex' : 'none';
     };
