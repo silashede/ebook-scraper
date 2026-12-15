@@ -1,4 +1,4 @@
-import { buildBookHtml, upsertSection, type PraxisBook } from '../components/praxis';
+import { buildBookHtml, normalizeText, upsertSection, type PraxisBook } from '../components/praxis';
 
 // Klassenavnene er hashede CSS-moduler, så der matches på den faste del af navnet.
 const CONTENT_SELECTOR = '[class*="_LayoutWebbook__children_"] > [class*="_Animation_"]';
@@ -8,6 +8,7 @@ const NEXT_SELECTOR = '[class*="_PageProgressBar_"] a[href]';
 // Fremdriftslinjens skyder går fra 0 til sidste side i læserækkefølgen
 const RANGE_SELECTOR = '[class*="_PageProgressBar_"] input[type=range]';
 const POLL_MS = 1500;
+const STUCK_POLLS = 7;
 
 function cleanContent(node: Element): string {
   const clone = node.cloneNode(true) as Element;
@@ -48,6 +49,9 @@ export default defineContentScript({
     // Auto-bladr: stier besøgt i denne kørsel, og den side der allerede er scrollet
     let autoVisited: Set<string> | undefined;
     let scrolledPath = '';
+    let waitPath = '';
+    let waitPolls = 0;
+    let lastSaved = { path: '', html: '' };
     // Fx 'Fællessystemet - Kloakmesterarbejde - en håndbog - Praxis'
     const bookTitle = () => document.title.split(' - ').slice(1, -1).join(' - ') || location.hostname;
     const logError = (e: unknown) => console.error('Praxis:', e);
@@ -91,12 +95,23 @@ export default defineContentScript({
       }
       const node = document.querySelector(CONTENT_SELECTOR);
       const title = document.title.split(' - ')[0].trim();
-      // Under sideskift står den gamle tekst under den nye adresse: gem først, når titlen
-      // passer til indholdet, og indholdet har været uændret i to aflæsninger.
-      if (!node || !title || !node.textContent.includes(title)) {
+      if (!node || !title) {
         return false;
       }
+      waitPolls = waitPath === location.pathname ? waitPolls + 1 : 0;
+      waitPath = location.pathname;
+      // Under sideskift står den gamle tekst under den nye adresse: gem først, når titlen
+      // passer til indholdet, og indholdet har været uændret i to aflæsninger.
+      // Nødudgang hvis overskriften er skrevet anderledes end titlen: efter ca. 10 s
+      // godtages indhold, der ikke er den forrige sides.
       const html = cleanContent(node);
+      const titleMatches = normalizeText(node.textContent).includes(normalizeText(title));
+      if (
+        !titleMatches &&
+        (waitPolls < STUCK_POLLS || (lastSaved.path !== location.pathname && html === lastSaved.html))
+      ) {
+        return false;
+      }
       const stamp = location.pathname + '\n' + html;
       if (stamp !== candidate) {
         candidate = stamp;
@@ -107,6 +122,7 @@ export default defineContentScript({
         book = upsertSection(book, { path: location.pathname, title, html });
         await browser.storage.local.set({ [key]: book });
       }
+      lastSaved = { path: location.pathname, html };
       return true;
     };
 

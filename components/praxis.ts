@@ -16,6 +16,14 @@ export function upsertSection(book: PraxisBook, section: PraxisSection): PraxisB
   return { ...book, sections };
 }
 
+/** Til sammenligning af overskrifter: siden har fx dobbelte mellemrum og bløde bindestreger. */
+export function normalizeText(text: string): string {
+  return text
+    .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

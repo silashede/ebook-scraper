@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildBookHtml, upsertSection, type PraxisBook } from './praxis';
+import { buildBookHtml, normalizeText, upsertSection, type PraxisBook } from './praxis';
 
 const empty: PraxisBook = { title: 'Bog', sections: [] };
 
@@ -11,6 +11,13 @@ describe('upsertSection', () => {
     book = upsertSection(book, { path: '/1', title: 'A', html: 'a2' });
     expect(book.sections.map((s) => `${s.path}:${s.html}`)).toEqual(['/1:a2', '/2:b']);
     expect(empty.sections).toHaveLength(0);
+  });
+});
+
+describe('normalizeText', () => {
+  it('ensretter dobbelte mellemrum, hårde mellemrum og bløde bindestreger', () => {
+    const page = 'Andre anlæg på ejendommen  eller på nabo­ejendomme';
+    expect(normalizeText(page)).toContain(normalizeText('Andre anlæg på ejendommen eller på naboejendomme'));
   });
 });
 
