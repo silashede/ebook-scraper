@@ -4,6 +4,7 @@ import { buildBookHtml, upsertSection, type PraxisBook } from '../components/pra
 const CONTENT_SELECTOR = '[class*="_LayoutWebbook__children_"] > [class*="_Animation_"]';
 const REMOVE_SELECTOR =
   'script, style, button, dialog, svg, [class*="no-print"], [class*="NotLoggedIn"], [class*="SelectionMenu"], [class*="FocusMode"]';
+const NEXT_SELECTOR = '[class*="_PageProgressBar_"] a[href]';
 const POLL_MS = 1500;
 
 function cleanContent(node: Element): string {
@@ -42,6 +43,9 @@ export default defineContentScript({
     const key = `praxis:${location.hostname}`;
     let book: PraxisBook | undefined;
     let candidate = '';
+    // Auto-bladr: stier besøgt i denne kørsel, og den side der allerede er scrollet
+    let autoVisited: Set<string> | undefined;
+    let scrolledPath = '';
     // Fx 'Fællessystemet - Kloakmesterarbejde - en håndbog - Praxis'
     const bookTitle = () => document.title.split(' - ').slice(1, -1).join(' - ') || location.hostname;
     const logError = (e: unknown) => console.error('Praxis:', e);
@@ -56,9 +60,10 @@ export default defineContentScript({
     bar.style.cssText =
       'position:fixed;left:80px;bottom:16px;z-index:2147483647;display:none;gap:8px;font:14px Arial,sans-serif';
     const saveBtn = document.createElement('button');
+    const autoBtn = document.createElement('button');
     const clearBtn = document.createElement('button');
     clearBtn.textContent = 'Ryd';
-    for (const b of [saveBtn, clearBtn]) {
+    for (const b of [saveBtn, autoBtn, clearBtn]) {
       b.style.cssText =
         'padding:8px 12px;border-radius:6px;border:1px solid #f45752;background:#fff;color:#c0302b;cursor:pointer';
       bar.append(b);
@@ -71,33 +76,70 @@ export default defineContentScript({
     const render = () => {
       const n = book?.sections.length ?? 0;
       saveBtn.textContent = `Gem bog som PDF (${n} afsnit)`;
+      autoBtn.textContent = autoVisited ? 'Stop auto-bladr' : 'Auto-bladr';
       bar.style.display = n > 0 || document.querySelector(CONTENT_SELECTOR) ? 'flex' : 'none';
     };
 
-    const capture = async () => {
+    /** Gemmer den viste side; true når den er gemt og uændret. */
+    const capture = async (): Promise<boolean> => {
       if (!book) {
-        return;
+        return false;
       }
       const node = document.querySelector(CONTENT_SELECTOR);
       const title = document.title.split(' - ')[0].trim();
       // Under sideskift står den gamle tekst under den nye adresse: gem først, når titlen
       // passer til indholdet, og indholdet har været uændret i to aflæsninger.
       if (!node || !title || !node.textContent.includes(title)) {
-        return;
+        return false;
       }
       const html = cleanContent(node);
       const stamp = location.pathname + '\n' + html;
       if (stamp !== candidate) {
         candidate = stamp;
-        return;
+        return false;
       }
       const existing = book.sections.find((s) => s.path === location.pathname);
-      if (existing?.html === html) {
+      if (existing?.html !== html) {
+        book = upsertSection(book, { path: location.pathname, title, html });
+        await browser.storage.local.set({ [key]: book });
+      }
+      return true;
+    };
+
+    const stopAuto = () => {
+      autoVisited = undefined;
+      render();
+    };
+
+    /** Når siden er gemt: scroll til bunden, og ved næste aflæsning (uændret) klik videre. */
+    const autoStep = (saved: boolean) => {
+      if (!autoVisited || !saved) {
         return;
       }
-      book = upsertSection(book, { path: location.pathname, title, html });
-      await browser.storage.local.set({ [key]: book });
+      const path = location.pathname;
+      autoVisited.add(path);
+      if (scrolledPath !== path) {
+        scrolledPath = path;
+        window.scrollTo({ top: document.documentElement.scrollHeight });
+        return;
+      }
+      // Sidste link i fremdriftslinjen er næste-pilen; på sidste side peger det tilbage
+      const links = document.querySelectorAll<HTMLAnchorElement>(NEXT_SELECTOR);
+      const next = links[links.length - 1] as HTMLAnchorElement | undefined;
+      const nextPath = next ? new URL(next.href).pathname : '';
+      if (!next || autoVisited.has(nextPath)) {
+        stopAuto();
+        return;
+      }
+      window.scrollTo({ top: 0 });
+      next.click();
     };
+
+    autoBtn.addEventListener('click', () => {
+      autoVisited = autoVisited ? undefined : new Set<string>();
+      scrolledPath = '';
+      render();
+    });
 
     saveBtn.addEventListener('click', () => {
       if (!book?.sections.length) {
@@ -138,7 +180,15 @@ export default defineContentScript({
       .then(() => {
         render();
         setInterval(() => {
-          capture().then(render).catch(logError);
+          capture()
+            .then((saved) => {
+              render();
+              autoStep(saved);
+            })
+            .catch((e: unknown) => {
+              stopAuto();
+              logError(e);
+            });
         }, POLL_MS);
       })
       .catch(logError);
